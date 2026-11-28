@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { supabase } from './lib/supabase'
 import {
   LayoutDashboard,
   Users,
@@ -23,181 +24,49 @@ import {
   Sparkles
 } from 'lucide-react'
 
-const initialCustomers = [
-  {
-    id: 'c1',
-    name: 'Acme Technologies',
-    email: 'ops@acme.example',
-    industry: 'Technology',
-    joined: '2026-11-18'
-  },
-  {
-    id: 'c2',
-    name: 'Northstar Finance',
-    email: 'team@northstar.example',
-    industry: 'Financial Services',
-    joined: '2026-11-20'
-  },
-  {
-    id: 'c3',
-    name: 'Brightpath Health',
-    email: 'hello@brightpath.example',
-    industry: 'Healthcare',
-    joined: '2026-11-22'
-  },
-  {
-    id: 'c4',
-    name: 'Vertex Solutions',
-    email: 'admin@vertex.example',
-    industry: 'IT Services',
-    joined: '2026-11-24'
-  }
-]
-const initialProjects = [
-  {
-    id: 'p1',
-    customerId: 'c1',
-    name: 'Acme – Platform Launch',
-    owner: 'Priya Sharma',
-    startDate: '2026-11-18',
-    dueDate: '2026-12-05',
-    status: 'In Progress',
-    tasks: [
-      {
-        id: 't1',
-        title: 'Kickoff meeting',
-        owner: 'Priya Sharma',
-        dueDate: '2026-11-20',
-        status: 'Completed'
-      },
-      {
-        id: 't2',
-        title: 'Collect company documents',
-        owner: 'Alex Morgan',
-        dueDate: '2026-11-29',
-        status: 'In Progress'
-      },
-      {
-        id: 't3',
-        title: 'Configure customer account',
-        owner: 'Dev Team',
-        dueDate: '2026-12-01',
-        status: 'Pending'
-      },
-      {
-        id: 't4',
-        title: 'Migrate customer data',
-        owner: 'Dev Team',
-        dueDate: '2026-12-02',
-        status: 'Pending'
-      },
-      {
-        id: 't5',
-        title: 'Employee training',
-        owner: 'Priya Sharma',
-        dueDate: '2026-12-04',
-        status: 'Pending'
-      },
-      {
-        id: 't6',
-        title: 'Go-live approval',
-        owner: 'Priya Sharma',
-        dueDate: '2026-12-05',
-        status: 'Pending'
-      }
-    ]
-  },
-  {
-    id: 'p2',
-    customerId: 'c2',
-    name: 'Northstar – Account Setup',
-    owner: 'Alex Morgan',
-    startDate: '2026-11-20',
-    dueDate: '2026-12-10',
-    status: 'In Progress',
-    tasks: [
-      {
-        id: 't7',
-        title: 'Discovery call',
-        owner: 'Alex Morgan',
-        dueDate: '2026-11-21',
-        status: 'Completed'
-      },
-      {
-        id: 't8',
-        title: 'Compliance review',
-        owner: 'Customer',
-        dueDate: '2026-12-02',
-        status: 'In Progress'
-      },
-      {
-        id: 't9',
-        title: 'Workspace configuration',
-        owner: 'Dev Team',
-        dueDate: '2026-12-10',
-        status: 'Pending'
-      }
-    ]
-  },
-  {
-    id: 'p3',
-    customerId: 'c3',
-    name: 'Brightpath – Implementation',
-    owner: 'Jordan Lee',
-    startDate: '2026-11-22',
-    dueDate: '2026-11-27',
-    status: 'Completed',
-    tasks: [
-      {
-        id: 't10',
-        title: 'Requirements gathering',
-        owner: 'Jordan Lee',
-        dueDate: '2026-11-23',
-        status: 'Completed'
-      },
-      {
-        id: 't11',
-        title: 'Data import',
-        owner: 'Dev Team',
-        dueDate: '2026-11-25',
-        status: 'Completed'
-      },
-      {
-        id: 't12',
-        title: 'Admin training',
-        owner: 'Jordan Lee',
-        dueDate: '2026-11-27',
-        status: 'Completed'
-      }
-    ]
-  }
-]
-const read = (key, fallback) => {
-  try {
-    return JSON.parse(localStorage.getItem(key)) ?? fallback
-  } catch {
-    return fallback
-  }
-}
 const today = new Date().toISOString().slice(0, 10)
-const makeId = () =>
-  crypto.randomUUID ? crypto.randomUUID() : String(Date.now() + Math.random())
 const pct = p =>
   p.tasks.length
-    ? Math.round(
-        (p.tasks.filter(t => t.status === 'Completed').length /
-          p.tasks.length) *
-          100
-      )
+    ? Math.round((p.tasks.filter(t => t.status === 'Completed').length / p.tasks.length) * 100)
     : 0
 const fmt = d =>
   d
     ? new Date(d + 'T00:00:00').toLocaleDateString('en-IN', {
-        day: 'numeric',
-        month: 'short',
-        year: 'numeric'
+        day: 'numeric', month: 'short', year: 'numeric'
       })
     : 'No date'
+
+const toUiStatus = status => {
+  if (status === 'completed') return 'Completed'
+  if (status === 'in_progress' || status === 'in progress') return 'In Progress'
+  return 'Pending'
+}
+const toDbStatus = status => status === 'Completed' ? 'completed' : status === 'In Progress' ? 'in_progress' : 'pending'
+const mapCustomer = c => ({
+  id: c.id,
+  name: c.name,
+  email: c.email || '',
+  industry: c.industry || c.company || '',
+  joined: c.created_at ? c.created_at.slice(0, 10) : today
+})
+const mapTask = t => ({
+  id: t.id,
+  title: t.title,
+  owner: t.owner || 'Unassigned',
+  dueDate: t.due_date || '',
+  status: toUiStatus(t.status)
+})
+const mapProject = (p, tasks) => ({
+  id: p.id,
+  customerId: p.customer_id,
+  name: p.name,
+  owner: p.owner || 'Unassigned',
+  startDate: p.start_date || '',
+  dueDate: p.due_date || '',
+  status: p.status === 'completed' ? 'Completed' : 'In Progress',
+  tasks: tasks.filter(t => t.project_id === p.id).map(mapTask)
+})
+
 
 function Modal ({ title, onClose, children }) {
   return (
@@ -218,72 +87,150 @@ function Modal ({ title, onClose, children }) {
   )
 }
 function App () {
-  const [customers, setCustomers] = useState(() =>
-    read('of_customers', initialCustomers)
-  )
-  const [projects, setProjects] = useState(() =>
-    read('of_projects', initialProjects)
-  )
+  const [customers, setCustomers] = useState([])
+  const [projects, setProjects] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
   const [page, setPage] = useState('Overview')
   const [selected, setSelected] = useState(null)
   const [search, setSearch] = useState('')
   const [modal, setModal] = useState(null)
   const [mobileNav, setMobileNav] = useState(false)
-  useEffect(
-    () => localStorage.setItem('of_customers', JSON.stringify(customers)),
-    [customers]
-  )
-  useEffect(
-    () => localStorage.setItem('of_projects', JSON.stringify(projects)),
-    [projects]
-  )
+
+  const loadData = async () => {
+    setLoading(true)
+    setError('')
+    try {
+      const [customerResult, projectResult, taskResult] = await Promise.all([
+        supabase.from('customers').select('*').order('created_at', { ascending: false }),
+        supabase.from('projects').select('*').order('created_at', { ascending: false }),
+        supabase.from('tasks').select('*').order('created_at', { ascending: true })
+      ])
+      const failure = customerResult.error || projectResult.error || taskResult.error
+      if (failure) throw failure
+      const loadedCustomers = (customerResult.data || []).map(mapCustomer)
+      const loadedTasks = taskResult.data || []
+      const loadedProjects = (projectResult.data || []).map(p => mapProject(p, loadedTasks))
+      setCustomers(loadedCustomers)
+      setProjects(loadedProjects)
+      if (selected && !loadedProjects.some(p => p.id === selected)) setSelected(null)
+    } catch (err) {
+      console.error('Supabase load error:', err)
+      setError(err.message || 'Unable to load data from Supabase. Check your connection and table permissions.')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  useEffect(() => { loadData() }, [])
+
   const active = projects.filter(p => p.status !== 'Completed').length
   const completed = projects.filter(p => p.status === 'Completed').length
   const allTasks = projects.flatMap(p => p.tasks)
   const done = allTasks.filter(t => t.status === 'Completed').length
-  const overdue = allTasks.filter(
-    t => t.status !== 'Completed' && t.dueDate && t.dueDate < today
-  ).length
+  const overdue = allTasks.filter(t => t.status !== 'Completed' && t.dueDate && t.dueDate < today).length
   const current = projects.find(p => p.id === selected)
   const filteredProjects = projects.filter(p =>
-    (p.name + ' ' + (customers.find(c => c.id === p.customerId)?.name || ''))
-      .toLowerCase()
-      .includes(search.toLowerCase())
+    (p.name + ' ' + (customers.find(c => c.id === p.customerId)?.name || '')).toLowerCase().includes(search.toLowerCase())
   )
   const filteredCustomers = customers.filter(c =>
     (c.name + ' ' + c.email).toLowerCase().includes(search.toLowerCase())
   )
-  const updateProject = (id, fn) =>
-    setProjects(prev => prev.map(p => (p.id === id ? fn(p) : p)))
-  const addCustomer = data => {
-    setCustomers(prev => [{ id: makeId(), ...data, joined: today }, ...prev])
-    setModal(null)
+
+  const addCustomer = async data => {
+    try {
+      const { error: insertError } = await supabase.from('customers').insert({
+        name: data.name,
+        company: data.industry || null,
+        email: data.email || null
+      })
+      if (insertError) throw insertError
+      await loadData()
+      setModal(null)
+    } catch (err) {
+      setError(err.message || 'Could not add customer')
+    }
   }
-  const addProject = data => {
-    setProjects(prev => [
-      { id: makeId(), ...data, tasks: [], status: 'In Progress' },
-      ...prev
-    ])
-    setModal(null)
-    setPage('Projects')
+
+  const addProject = async data => {
+    try {
+      const { error: insertError } = await supabase.from('projects').insert({
+        customer_id: data.customerId,
+        name: data.name,
+        status: 'active',
+        start_date: data.startDate || null,
+        due_date: data.dueDate || null
+      })
+      if (insertError) throw insertError
+      await loadData()
+      setModal(null)
+      setPage('Projects')
+    } catch (err) {
+      setError(err.message || 'Could not create project')
+    }
   }
-  const addTask = (projectId, data) => {
-    updateProject(projectId, p => ({
-      ...p,
-      tasks: [...p.tasks, { id: makeId(), ...data }]
-    }))
-    setModal(null)
+
+  const addTask = async (projectId, data) => {
+    try {
+      const { error: insertError } = await supabase.from('tasks').insert({
+        project_id: projectId,
+        title: data.title,
+        owner: data.owner || null,
+        due_date: data.dueDate || null,
+        status: toDbStatus(data.status)
+      })
+      if (insertError) throw insertError
+      await loadData()
+      setModal(null)
+    } catch (err) {
+      setError(err.message || 'Could not add task')
+    }
   }
-  const updateTask = (projectId, taskId, patch) =>
-    updateProject(projectId, p => ({
-      ...p,
-      tasks: p.tasks.map(t => (t.id === taskId ? { ...t, ...patch } : t))
-    }))
-  const deleteTask = (projectId, taskId) =>
-    updateProject(projectId, p => ({
-      ...p,
-      tasks: p.tasks.filter(t => t.id !== taskId)
-    }))
+
+  const updateTask = async (projectId, taskId, patch) => {
+    try {
+      const dbPatch = {}
+      if (patch.status) dbPatch.status = toDbStatus(patch.status)
+      if (patch.owner !== undefined) dbPatch.owner = patch.owner
+      if (patch.dueDate !== undefined) dbPatch.due_date = patch.dueDate || null
+      dbPatch.updated_at = new Date().toISOString()
+      const { error: updateError } = await supabase.from('tasks').update(dbPatch).eq('id', taskId)
+      if (updateError) throw updateError
+      await loadData()
+    } catch (err) {
+      setError(err.message || 'Could not update task')
+    }
+  }
+
+  const deleteTask = async (projectId, taskId) => {
+    try {
+      const { error: deleteError } = await supabase.from('tasks').delete().eq('id', taskId)
+      if (deleteError) throw deleteError
+      await loadData()
+    } catch (err) {
+      setError(err.message || 'Could not delete task')
+    }
+  }
+
+  const updateProject = async (id, patch) => {
+    try {
+      const dbPatch = {
+        name: patch.name,
+        customer_id: patch.customerId,
+        start_date: patch.startDate || null,
+        due_date: patch.dueDate || null,
+        status: patch.status === 'Completed' ? 'completed' : 'active'
+      }
+      Object.keys(dbPatch).forEach(key => dbPatch[key] === undefined && delete dbPatch[key])
+      const { error: updateError } = await supabase.from('projects').update(dbPatch).eq('id', id)
+      if (updateError) throw updateError
+      await loadData()
+      setModal(null)
+    } catch (err) {
+      setError(err.message || 'Could not update project')
+    }
+  }
+
   const nav = [
     ['Overview', LayoutDashboard],
     ['Customers', Users],
@@ -339,7 +286,7 @@ function App () {
           <div className='profile'>
             <div className='avatar'>PS</div>
             <div>
-              <b>Priya Sharma</b>
+              <b>Vikash</b>
               <small>Admin</small>
             </div>
             <MoreHorizontal size={18} />
@@ -366,6 +313,9 @@ function App () {
           </div>
         </header>
         <div className='content'>
+          {error && <div className='form-hint' role='alert'>{error} <button className='text-btn' onClick={() => setError('')}>Dismiss</button></div>}
+          {loading && <div className='empty'>Loading customers, projects and tasks from Supabase...</div>}
+          {!loading && !error && <button className='text-btn' onClick={loadData}>Refresh data</button>}
           {selected && current ? (
             <ProjectDetail
               project={current}
@@ -382,7 +332,7 @@ function App () {
                 <div>
                   <div className='eyebrow'>YOUR ONBOARDING HUB</div>
                   <h1>
-                    {page === 'Overview' ? 'Good morning, Priya 👋' : page}
+                    {page === 'Overview' ? 'Good morning, Vikash 👋' : page}
                   </h1>
                   <p>
                     {page === 'Overview'
@@ -702,8 +652,7 @@ function App () {
           customers={customers}
           onClose={() => setModal(null)}
           onSave={d => {
-            updateProject(modal.project.id, p => ({ ...p, ...d }))
-            setModal(null)
+            updateProject(modal.project.id, d)
           }}
         />
       )}
